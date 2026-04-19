@@ -1,0 +1,124 @@
+{
+  "info": {
+    "name": "Service Status API",
+    "description": "Postman collection for the Service Status Flask API backed by Elasticsearch.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:6000",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Add Service Status",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/add",
+          "host": ["{{base_url}}"],
+          "path": ["add"]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"service_name\": \"postgres\",\n  \"service_status\": \"running\",\n  \"host_name\": \"db-host-01\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "POST /add — Index a new service status document. Requires service_name, service_status, and host_name."
+      },
+      "response": [
+        {
+          "name": "201 Created",
+          "status": "Created",
+          "code": 201,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"result\": \"created\",\n  \"id\": \"abc123\"\n}"
+        },
+        {
+          "name": "400 Bad Request – missing fields",
+          "status": "Bad Request",
+          "code": 400,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"error\": \"Missing fields: host_name\"\n}"
+        },
+        {
+          "name": "400 Bad Request – invalid JSON",
+          "status": "Bad Request",
+          "code": 400,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"error\": \"Request body must be valid JSON.\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "Get All Service Healthchecks",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/healthcheck",
+          "host": ["{{base_url}}"],
+          "path": ["healthcheck"]
+        },
+        "description": "GET /healthcheck — Returns the latest status for every service (aggregated by service_name)."
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": "OK",
+          "code": 200,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "[\n  {\n    \"service_name\": \"postgres\",\n    \"service_status\": \"RUNNING\",\n    \"host_name\": \"db-host-01\"\n  },\n  {\n    \"service_name\": \"rabbitmq\",\n    \"service_status\": \"STOPPED\",\n    \"host_name\": \"mq-host-01\"\n  }\n]"
+        },
+        {
+          "name": "404 Not Found – no data",
+          "status": "Not Found",
+          "code": 404,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"message\": \"No data found.\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "Get Single Service Healthcheck",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/healthcheck/postgres",
+          "host": ["{{base_url}}"],
+          "path": ["healthcheck", "postgres"]
+        },
+        "description": "GET /healthcheck/<serviceName> — Returns the latest status document for the named service. Replace 'postgres' with the target service name."
+      },
+      "response": [
+        {
+          "name": "200 OK",
+          "status": "OK",
+          "code": 200,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"service_name\": \"postgres\",\n  \"service_status\": \"RUNNING\",\n  \"host_name\": \"db-host-01\"\n}"
+        },
+        {
+          "name": "404 Not Found",
+          "status": "Not Found",
+          "code": 404,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"error\": \"No data found for service 'postgres'.\"\n}"
+        }
+      ]
+    }
+  ]
+}

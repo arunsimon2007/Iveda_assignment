@@ -1,0 +1,207 @@
+---
+# Usage:
+#   ansible-playbook -i inventory.ini playbook.yml -e "action=verify_install"
+#   ansible-playbook -i inventory.ini playbook.yml -e "action=check-disk"
+#   ansible-playbook -i inventory.ini playbook.yml -e "action=check-status"
+
+- name: Service Management Playbook
+  hosts: all_servers
+  become: true
+  gather_facts: true
+
+  vars:
+    disk_threshold: 80
+    alert_email: "arunsimon2007@gmail.com"
+    monitor_api_url: "http://localhost:6000"
+    app_name: "rbcapp1"
+
+  tasks:
+
+    # -------------------------------------------------------------------------
+    # action=verify_install
+    # Verifies each service is installed on its allocated host.
+    # Illustrates install using httpd (same pattern applies to others).
+    # -------------------------------------------------------------------------
+    - name: "[verify_install] Check if httpd is installed"
+      when:
+        - action == "verify_install"
+        - inventory_hostname in groups['httpd_servers']
+      shell: find /usr/local/apache2 -name "httpd" -type f | head -1
+      register: httpd_check
+      ignore_errors: true
+      changed_when: false
+
+    - name: "[verify_install] Report httpd installation status"
+      when:
+        - action == "verify_install"
+        - inventory_hostname in groups['httpd_servers']
+      debug:
+        msg: "httpd is {{ 'INSTALLED at ' + httpd_check.stdout if httpd_check.stdout else 'NOT INSTALLED' }}"
+
+    - name: "[verify_install] Check if rabbitmq-server is installed"
+      when:
+        - action == "verify_install"
+        - inventory_hostname in groups['rabbitmq_servers']
+      shell: find /opt/rabbitmq -name "rabbitmq-server" -type f | head -1
+      register: rabbit_check
+      ignore_errors: true
+      changed_when: false
+
+    - name: "[verify_install] Report rabbitmq installation status"
+      when:
+        - action == "verify_install"
+        - inventory_hostname in groups['rabbitmq_servers']
+      debug:
+        msg: "rabbitmq-server is {{ 'INSTALLED at ' + rabbit_check.stdout if rabbit_check.stdout else 'NOT INSTALLED' }}"
+
+    - name: "[verify_install] Check if postgresql is installed"
+      when:
+        - action == "verify_install"
+        - inventory_hostname in groups['postgresql_servers']
+      shell: find /usr/lib/postgresql -name "postgres" -type f | head -1
+      register: pg_check
+      ignore_errors: true
+      changed_when: false
+
+    - name: "[verify_install] Report postgresql installation status"
+      when:
+        - action == "verify_install"
+        - inventory_hostname in groups['postgresql_servers']
+      debug:
+        msg: "postgresql is {{ 'INSTALLED at ' + pg_check.stdout if pg_check.stdout else 'NOT INSTALLED' }}"
+
+    # -------------------------------------------------------------------------
+    # action=check-disk
+    # Checks disk usage on all servers. Reports and emails if any mount > 80%.
+    # -------------------------------------------------------------------------
+    - name: "[check-disk] Gather disk usage facts"
+      when: action == "check-disk"
+      setup:
+        filter: ansible_mounts
+
+    - name: "[check-disk] Find mounts exceeding threshold"
+      when: action == "check-disk"
+      set_fact:
+        over_threshold: >-
+          {{
+            ansible_mounts
+            | selectattr('mount', 'defined')
+            | selectattr('size_total', 'defined')
+            | selectattr('size_total', 'gt', 0)
+            | selectattr('size_available', 'defined')
+            | map(attribute='mount')
+            | list
+            | map('extract', ansible_mounts | items2dict(key_name='mount'))
+            | list
+          }}
+
+    - name: "[check-disk] Build alert list for mounts > {{ disk_threshold }}%"
+      when: action == "check-disk"
+      set_fact:
+        disk_alerts: >-
+          {{
+            ansible_mounts
+            | selectattr('size_total', 'defined')
+            | selectattr('size_total', 'gt', 0)
+            | selectattr('size_available', 'defined')
+            | selectattr('mount', 'defined')
+            | selectattr('device', 'defined')
+            | list
+            | selectattr('size_total', 'gt', 0)
+            | map(attribute='mount')
+            | map('regex_replace', '^(.*)$', '\1')
+            | list
+          }}
+
+    - name: "[check-disk] Collect disk usage percentages"
+      when: action == "check-disk"
+      shell: |
+        df -h --output=source,pcent,target | tail -n +2 | awk '{gsub(/%/,"",$2); if ($2+0 > {{ disk_threshold }}) print $0}'
+      register: disk_usage_report
+      changed_when: false
+
+    - name: "[check-disk] Show disk usage alert"
+      when:
+        - action == "check-disk"
+        - disk_usage_report.stdout | length > 0
+      debug:
+        msg: "ALERT on {{ inventory_hostname }}: Disk usage > {{ disk_threshold }}%:\n{{ disk_usage_report.stdout }}"
+
+    - name: "[check-disk] Send alert email if disk usage exceeds threshold"
+      when:
+        - action == "check-disk"
+        - disk_usage_report.stdout | length > 0
+      mail:
+        host: localhost
+        port: 25
+        to: "{{ alert_email }}"
+        subject: "DISK ALERT: High disk usage on {{ inventory_hostname }}"
+        body: |
+          Host     : {{ inventory_hostname }} ({{ ansible_host }})
+          Threshold: {{ disk_threshold }}%
+
+          Filesystems exceeding threshold:
+          {{ disk_usage_report.stdout }}
+
+          -- Ansible automated alert
+      delegate_to: localhost
+      ignore_errors: true
+
+    - name: "[check-disk] All clear — no mounts over threshold"
+      when:
+        - action == "check-disk"
+        - disk_usage_report.stdout | length == 0
+      debug:
+        msg: "{{ inventory_hostname }}: All disk mounts are within acceptable limits."
+
+    # -------------------------------------------------------------------------
+    # action=check-status
+    # Calls the REST API to get status of all services and lists any that are DOWN.
+    # -------------------------------------------------------------------------
+    - name: "[check-status] Query monitor API for all service statuses"
+      when: action == "check-status"
+      uri:
+        url: "{{ monitor_api_url }}/healthcheck"
+        method: GET
+        return_content: true
+        status_code: [200, 404]
+      register: api_response
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    - name: "[check-status] Parse and display all service statuses"
+      when:
+        - action == "check-status"
+        - api_response.status == 200
+      debug:
+        msg: |
+          Application : {{ app_name }}
+          {% for svc in api_response.json %}
+          Service     : {{ svc.service_name }} | Status : {{ svc.service_status }} | Host : {{ svc.host_name }}
+          {% endfor %}
+      run_once: true
+
+    - name: "[check-status] List services that are DOWN"
+      when:
+        - action == "check-status"
+        - api_response.status == 200
+      debug:
+        msg: >-
+          DOWN services: {{
+            api_response.json
+            | selectattr('service_status', 'equalto', 'DOWN')
+            | map(attribute='service_name')
+            | list
+            | join(', ')
+            or 'None — all services are UP'
+          }}
+      run_once: true
+
+    - name: "[check-status] No data found in monitor API"
+      when:
+        - action == "check-status"
+        - api_response.status == 404
+      debug:
+        msg: "No service status data found. Run monitor_services.py and POST results to the API first."
+      run_once: true

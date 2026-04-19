@@ -1,0 +1,7 @@
+{
+  "services": [
+    {"service_name": "httpd",    "host": "localhost", "port": 80,   "host_name": "localhost"},
+    {"service_name": "rabbitmq", "host": "localhost", "port": 5672, "host_name": "localhost"},
+    {"service_name": "postgres", "host": "localhost", "port": 5432, "host_name": "localhost"}
+  ]
+}

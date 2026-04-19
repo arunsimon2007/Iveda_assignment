@@ -1,0 +1,7 @@
+{
+  "services": [
+    {"service_name": "httpd",    "host": "192.168.1.10", "port": 80,   "host_name": "rhel-server-1"},
+    {"service_name": "rabbitmq", "host": "192.168.1.11", "port": 5672, "host_name": "rhel-server-2"},
+    {"service_name": "postgres", "host": "192.168.1.12", "port": 5432, "host_name": "rhel-server-3"}
+  ]
+}
